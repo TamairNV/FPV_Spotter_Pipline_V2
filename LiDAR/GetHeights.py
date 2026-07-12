@@ -92,7 +92,6 @@ def analyze_spot(lat, lon, radius_m=200, core_radius=45,
     lr = fetch_raster(LR_WCS, LR_COV, lat, lon, radius_m)
     print("Fetching DTM...")
     dtm = fetch_raster(DTM_WCS, DTM_COV, lat, lon, radius_m)
-
     h = min(fr.shape[0], lr.shape[0], dtm.shape[0])
     w = min(fr.shape[1], lr.shape[1], dtm.shape[1])
     fr, lr, dtm = fr[:h,:w], lr[:h,:w], dtm[:h,:w]

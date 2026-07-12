@@ -13,11 +13,13 @@ import json
 
 FPV_TAG_FILTERS = {
     # Parks & open fields (NOT farmland)
+    """
     "parks": {
         "leisure": ["park", "recreation_ground", "common", "nature_reserve", "garden"],
         "natural": ["heath", "grassland"],
         "landuse": ["grass", "meadow", "village_green"],
     },
+    """
     # Brownfield & disused industrial
     "brownfield": {
         "landuse": ["brownfield", "construction"],
@@ -109,6 +111,68 @@ def pre_filter_pbf(input_pbf: str, output_pbf: str, tag_config: dict = None) -> 
 # ─────────────────────────────────────────────
 
 
+# ─────────────────────────────────────────────
+# Offshore / marine structure blacklist
+#   Excludes anything you can't launch from land: oil & gas platforms,
+#   petroleum wells, and features explicitly tagged offshore. Matched
+#   before positive classification so a blacklisted tag always wins.
+# ─────────────────────────────────────────────
+
+OSM_BLACKLIST = {
+    "man_made": [
+        "petroleum_well", "offshore_platform", "platform",
+        "oil_well", "gas_well", "monitoring_station",
+        # bridge pylons / supports mapped as man_made
+        "bridge", "pillar", "pier",
+    ],
+    "seamark:type": [
+        "platform", "offshore_platform", "production_platform",
+        "well", "oil_rig", "mooring",
+    ],
+    "location": ["offshore", "underwater", "underground"],
+    "industrial": ["oil", "gas", "well"],
+    # tower:type values that aren't worth flying (floodlights, sensors,
+    # church/bell towers, minarets, bridge pylons, etc.)
+    "tower:type": [
+        "lighting", "monitoring", "radar", "siren", "hose",
+        "diving", "solar", "suspension",
+        "bell_tower", "minaret", "clock", "church", "bridge",
+        "telecommunication", "communication",
+    ],
+    # Churches & other places of worship mapped as/with a tower
+    "building": [
+        "church", "cathedral", "chapel", "mosque", "temple",
+        "synagogue", "shrine", "monastery", "religious",
+    ],
+    "amenity": ["place_of_worship"],
+}
+
+# Keys whose mere presence blacklists a feature, regardless of value.
+#   contact:* → phone/telecom masts almost always carry a contact number
+#   religion  → any religious structure (churches, etc.)
+#   bridge:support / bridge → bridge pylons and supports
+OSM_BLACKLIST_KEYS = [
+    "contact:mobile", "contact:phone",
+    "religion",
+    "bridge:support", "bridge:structure",
+]
+
+
+def is_blacklisted(tags: dict) -> bool:
+    """True if the feature is an offshore/marine or telecom structure we skip."""
+    if any(k in tags for k in OSM_BLACKLIST_KEYS):
+        return True
+    for key, values in OSM_BLACKLIST.items():
+        val = tags.get(key)
+        if val is None:
+            continue
+        # handle compound values like "communication;lighting"
+        parts = [p.strip() for p in val.split(";")]
+        if any(p in values for p in parts):
+            return True
+    return False
+
+
 def is_communication_tower(tags: dict) -> bool:
     """True if the feature is a communication tower/mast we want to exclude."""
     comm_values = {"communication", "communications"}
@@ -126,6 +190,10 @@ def is_communication_tower(tags: dict) -> bool:
 
 
 def classify_spot(tags: dict) -> tuple:
+
+    # Never collect offshore/marine structures (oil rigs, wells, platforms)
+    if is_blacklisted(tags):
+        return None, None
 
     # Never collect communication towers/masts
     if is_communication_tower(tags):
